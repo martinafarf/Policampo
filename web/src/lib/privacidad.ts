@@ -5,8 +5,9 @@
 // Historial:
 // - "1": texto provisorio del registro (T3).
 // - "2": texto completo (T7).
-export const POLITICA_PRIVACIDAD_VERSION = "2";
-export const FECHA_POLITICA_PRIVACIDAD = "22 de noviembre de 2026";
+// - "3": encuestas de fin de temporada (especificación 08, T5).
+export const POLITICA_PRIVACIDAD_VERSION = "3";
+export const FECHA_POLITICA_PRIVACIDAD = "1 de diciembre de 2026";
 
 /** ¿El usuario tiene aceptada la versión vigente? */
 export function politicaVigenteAceptada(versionAceptada: string | null | undefined): boolean {

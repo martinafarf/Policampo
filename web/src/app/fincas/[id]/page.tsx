@@ -23,6 +23,7 @@ import { BotonEnlace } from "@/componentes/ui/boton";
 import { EncabezadoPagina } from "@/componentes/ui/encabezado-pagina";
 import { Etiqueta, type TonoEtiqueta } from "@/componentes/ui/etiqueta";
 import { Aviso } from "@/componentes/ui/formulario";
+import { AvisosEncuestas } from "@/componentes/encuestas/avisos-encuestas";
 import { MasInfo } from "@/componentes/ui/mas-info";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
 import { obtenerNombreEcorregion } from "@/datos/jujuy";
@@ -236,6 +237,8 @@ async function ContenidoFicha({ params, searchParams }: Props) {
           </>
         }
       />
+
+      <AvisosEncuestas usuarioId={usuario.id} establecimientoId={fincaId} />
 
       {aviso === "datos-guardados" && <Aviso tipo="exito">Se guardaron los datos de la finca.</Aviso>}
       {aviso === "sectores-guardados" && <Aviso tipo="exito">Se guardó tu terreno.</Aviso>}

@@ -57,9 +57,14 @@ export async function MenuUsuario({ variante = "pildora" }: { variante?: "pildor
           Mi perfil
         </Link>
         {usuario.rol === "administrador" && (
-          <Link href="/admin/usuarios" className={LINK_LISTA}>
-            Usuarios
-          </Link>
+          <>
+            <Link href="/admin/usuarios" className={LINK_LISTA}>
+              Usuarios
+            </Link>
+            <Link href="/admin/encuestas" className={LINK_LISTA}>
+              Encuestas
+            </Link>
+          </>
         )}
         <BotonCerrarSesion />
       </nav>

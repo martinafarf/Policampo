@@ -379,6 +379,10 @@ export function ConstructorPropuesta({
   ];
 
   // Números del resumen: los de la alternativa elegida (o del reparto, en el cuestionario)
+  const tieneCultivosEnPlano =
+    metodo !== "cuestionario" && (alternativaActual?.superficieCultivosHa ?? 0) > 0;
+  const porcentajeCultivosResumen =
+    metodo === "cuestionario" ? null : (alternativaActual?.porcentajeSobreCultivos ?? null);
   const porcentajeResumen =
     metodo === "cuestionario"
       ? (propCuestionario?.porcentajeLogrado ?? objetivoPct)
@@ -423,7 +427,9 @@ export function ConstructorPropuesta({
         <strong className={`font-titulos text-3xl font-extrabold ${nivelMeta.color}`}>
           {formatearNumeroEsAr(objetivoPct, 0, 0)} %
         </strong>
-        <span className="text-tinta-suave">de tu finca con flores</span>
+        <span className="text-tinta-suave">
+          {tieneCultivosEnPlano ? "sobre el área de tus cultivos" : "de tu finca con flores"}
+        </span>
         <Etiqueta tono={nivelMeta.tono}>{nivelMeta.texto}</Etiqueta>
         <span className="ml-auto text-sm text-tinta-suave">
           {pendienteCalc
@@ -631,7 +637,14 @@ export function ConstructorPropuesta({
                         ) : null}
                       </span>
                       <span className="text-sm text-tinta-suave">
-                        Llega a <strong className="text-tinta">{formatearNumeroEsAr(alt.porcentajeLogrado, 1, 1)} %</strong>
+                        Llega a{" "}
+                        <strong className="text-tinta">
+                          {formatearNumeroEsAr(alt.porcentajeSobreCultivos ?? alt.porcentajeLogrado, 1, 1)} %
+                        </strong>
+                        {alt.porcentajeSobreCultivos != null &&
+                        alt.porcentajeSobreCultivos !== alt.porcentajeLogrado ? (
+                          <> ({formatearNumeroEsAr(alt.porcentajeLogrado, 1, 1)} % del predio)</>
+                        ) : null}
                         {" · "}
                         {alt.perdidaTotalCultivoHa > 0 ? (
                           <>
@@ -887,11 +900,21 @@ export function ConstructorPropuesta({
               ) : null}
               <p className="flex items-baseline gap-2">
                 <strong className="font-titulos text-3xl font-extrabold text-bosque">
-                  {formatearNumeroEsAr(porcentajeResumen, 1, 1)} %
+                  {formatearNumeroEsAr(porcentajeCultivosResumen ?? porcentajeResumen, 1, 1)} %
                 </strong>
-                <span className="text-tinta-suave">con flores</span>
+                <span className="text-tinta-suave">
+                  {porcentajeCultivosResumen !== null ? "sobre tus cultivos" : "con flores"}
+                </span>
               </p>
               <dl className="flex flex-col divide-y-[1.5px] divide-borde">
+                {porcentajeCultivosResumen !== null ? (
+                  <div className="flex justify-between gap-2 py-1.5">
+                    <dt className="text-tinta-suave">Del predio total</dt>
+                    <dd className="font-semibold text-tinta">
+                      {formatearNumeroEsAr(porcentajeResumen, 1, 1)} %
+                    </dd>
+                  </div>
+                ) : null}
                 <div className="flex justify-between gap-2 py-1.5">
                   <dt className="text-tinta-suave">Flores nuevas</dt>
                   <dd className="font-semibold text-tinta">{ha(floresNuevasResumen)}</dd>

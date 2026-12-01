@@ -1,9 +1,10 @@
 "use client";
 
-// Dibujo SVG 2D y vista 3D interactiva de una propuesta de rediseño (Esp. 05 §7).
-import { colorDeSector } from "@/componentes/sectores/colores";
-import { useState } from "react";
+// Dibujo SVG 2D (con tramas botánicas/cartográficas para dar robustez visual) y vista 3D interactiva
+// de una propuesta de rediseño (Esp. 05 §7). Paleta formal alineada con DESIGN.md (ámbar botánico).
+import { useId, useState } from "react";
 import { armarLeyenda, type SectorDibujable } from "@/app/fincas/[id]/VistaPreviaDibujo";
+import { COLOR_FLORES_NUEVAS, colorDeSector } from "@/componentes/sectores/colores";
 import {
   crearContornoCroquis,
   type MetodoCaracterizacion,
@@ -44,6 +45,10 @@ export function VistaDibujoPropuesta({
   compacta = false,
 }: Props) {
   const [modoVista, setModoVista] = useState<"2d" | "3d">("2d");
+  const uid = useId().replace(/:/g, "");
+  const idTramaFloresNuevas = `trama-flores-nuevas-${uid}`;
+  const idTramaFloresExist = `trama-flores-exist-${uid}`;
+  const idTramaSurcos = `trama-surcos-${uid}`;
 
   if (metodo === "cuestionario") return null;
 
@@ -144,6 +149,47 @@ export function VistaDibujoPropuesta({
           aria-label="Esquema espacial de la propuesta de franjas florales sobre la finca"
           className={`w-full rounded-2xl bg-papel ${compacta ? "h-32" : "h-72 sm:h-80"}`}
         >
+          <defs>
+            {/* Trama cartográfica + punteado botánico para flores nuevas: genera volumen y formalidad */}
+            <pattern
+              id={idTramaFloresNuevas}
+              width={compacta ? 8 : 10}
+              height={compacta ? 8 : 10}
+              patternUnits="userSpaceOnUse"
+            >
+              <rect width="10" height="10" fill={COLOR_FLORES_NUEVAS.relleno} />
+              <path
+                d="M-2,10 l12,-12 M-2,2 l4,-4 M8,12 l4,-4"
+                stroke={COLOR_FLORES_NUEVAS.trama}
+                strokeWidth={compacta ? 0.7 : 0.9}
+                strokeOpacity="0.34"
+              />
+              <circle cx="3" cy="3" r={compacta ? 0.9 : 1.15} fill={COLOR_FLORES_NUEVAS.borde} fillOpacity="0.58" />
+              <circle cx="7.5" cy="7.5" r={compacta ? 0.75 : 0.95} fill={COLOR_FLORES_NUEVAS.acento} fillOpacity="0.72" />
+            </pattern>
+
+            {/* Trama punteada fina para flores existentes */}
+            <pattern
+              id={idTramaFloresExist}
+              width="9"
+              height="9"
+              patternUnits="userSpaceOnUse"
+            >
+              <circle cx="2.5" cy="2.5" r="1.1" fill="#5b21b6" fillOpacity="0.38" />
+              <circle cx="7" cy="6.5" r="0.9" fill="#7c3aed" fillOpacity="0.32" />
+            </pattern>
+
+            {/* Surcos tenues sobre cultivos para distinguir textura productiva */}
+            <pattern
+              id={idTramaSurcos}
+              width="6"
+              height="6"
+              patternUnits="userSpaceOnUse"
+            >
+              <path d="M0 3 H6" stroke="#003300" strokeWidth="0.6" strokeOpacity="0.11" />
+            </pattern>
+          </defs>
+
           <path
             d={pathDeGeometria(poligonoContorno)}
             fill="#ffffff"
@@ -154,53 +200,78 @@ export function VistaDibujoPropuesta({
 
           {sectoresConGeo.map((s, idx) => {
             const esFlores = s.tipo === "sector_flores";
-            // El mismo color de cada cultivo que en el mapa, el croquis y la ficha
             const color = colorDeSector(s.tipo, s.cultivoClave);
+            const d = pathDeGeometria(s.geometria);
             return (
-              <path
-                key={s.id ?? `sec-${idx}`}
-                d={pathDeGeometria(s.geometria)}
-                fill={color.relleno}
-                stroke={color.borde}
-                strokeWidth={compacta ? 1 : 1.4}
-              >
-                <title>{s.nombre ?? (esFlores ? "Flores existentes" : "Cultivo")}</title>
-              </path>
+              <g key={s.id ?? `sec-${idx}`}>
+                <path
+                  d={d}
+                  fill={color.relleno}
+                  stroke={color.borde}
+                  strokeWidth={compacta ? 1 : 1.4}
+                >
+                  <title>{s.nombre ?? (esFlores ? "Flores existentes" : "Cultivo")}</title>
+                </path>
+                <path
+                  d={d}
+                  fill={`url(#${esFlores ? idTramaFloresExist : idTramaSurcos})`}
+                  pointerEvents="none"
+                />
+              </g>
             );
           })}
 
-          {franjas.map((franja, idx) => (
-            <path
-              key={franja.id || `franja-${idx}`}
-              d={pathDeGeometria(franja.geometria)}
-              fill="rgba(219, 39, 119, 0.45)"
-              fillRule="evenodd"
-              stroke="#be185d"
-              strokeWidth={compacta ? 1.4 : 2}
-            >
-              <title>{franja.etiqueta}</title>
-            </path>
-          ))}
+          {franjas.map((franja, idx) => {
+            const d = pathDeGeometria(franja.geometria);
+            return (
+              <g key={franja.id || `franja-${idx}`}>
+                {/* Halo sutil para dar robustez y separación clara sobre el plano */}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeOpacity="0.7"
+                  strokeWidth={compacta ? 2.4 : 3.4}
+                  fillRule="evenodd"
+                  pointerEvents="none"
+                />
+                <path
+                  d={d}
+                  fill={`url(#${idTramaFloresNuevas})`}
+                  fillRule="evenodd"
+                  stroke={COLOR_FLORES_NUEVAS.borde}
+                  strokeWidth={compacta ? 1.4 : 2}
+                >
+                  <title>{franja.etiqueta}</title>
+                </path>
+              </g>
+            );
+          })}
         </svg>
       )}
 
       {!compacta ? (
         <figcaption className="flex flex-wrap items-center gap-2 text-sm font-semibold text-tinta-suave">
-          {[
-            { texto: "Flores nuevas", borde: "#be185d", relleno: "rgba(219, 39, 119, 0.45)" },
-            // Después, cada cultivo con su color (y las flores que ya hay), como en la ficha
-            ...armarLeyenda(sectoresConGeo).map((e) => ({
-              texto: e.clave === "flores" ? "Flores que ya tenés" : e.etiqueta,
-              borde: e.borde,
-              relleno: e.relleno,
-            })),
-          ].map((e) => (
+          <span className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-borde bg-white px-3 py-1">
             <span
-              key={e.texto}
+              className="h-3.5 w-3.5 rounded-full border"
+              style={{
+                borderColor: COLOR_FLORES_NUEVAS.borde,
+                backgroundImage: `repeating-linear-gradient(135deg, ${COLOR_FLORES_NUEVAS.relleno} 0px, ${COLOR_FLORES_NUEVAS.relleno} 3px, rgba(154,78,0,0.42) 3px, rgba(154,78,0,0.42) 4.5px)`,
+              }}
+            />
+            Flores nuevas
+          </span>
+          {armarLeyenda(sectoresConGeo).map((e) => (
+            <span
+              key={e.clave}
               className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-borde bg-white px-3 py-1"
             >
-              <span className="h-3 w-3 rounded-full border" style={{ borderColor: e.borde, backgroundColor: e.relleno }} />
-              {e.texto}
+              <span
+                className="h-3 w-3 rounded-full border"
+                style={{ borderColor: e.borde, backgroundColor: e.relleno }}
+              />
+              {e.clave === "flores" ? "Flores que ya tenés" : e.etiqueta}
             </span>
           ))}
         </figcaption>

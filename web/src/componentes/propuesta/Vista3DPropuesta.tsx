@@ -253,13 +253,13 @@ export function Vista3DPropuesta({
       }
     }
 
-    // Muestreo determinista de tallitos con flores sobre las franjas propuestas (máx ~220 para mantener 60 fps)
-    const paso = 8.5;
+    // Muestreo determinista de matas y flores sobre las franjas propuestas (densidad más robusta)
+    const paso = 7.2;
     let contadorFlores = 0;
-    for (let x = -96; x <= 96 && contadorFlores < 240; x += paso) {
-      for (let z = -96; z <= 96 && contadorFlores < 240; z += paso) {
-        const jitterX = Math.sin(x * 1.7 + z * 2.3) * 2.1;
-        const jitterZ = Math.cos(x * 2.1 - z * 1.3) * 2.1;
+    for (let x = -96; x <= 96 && contadorFlores < 300; x += paso) {
+      for (let z = -96; z <= 96 && contadorFlores < 300; z += paso) {
+        const jitterX = Math.sin(x * 1.7 + z * 2.3) * 1.8;
+        const jitterZ = Math.cos(x * 2.1 - z * 1.3) * 1.8;
         const fx = x + jitterX;
         const fz = z + jitterZ;
 
@@ -270,9 +270,22 @@ export function Vista3DPropuesta({
 
         const h = Math.abs(Math.sin(fx * 12.9898 + fz * 78.233) * 43758.5453) % 1;
         const especie: FlorMuestra["especie"] =
-          h < 0.42 ? "calendula" : h < 0.74 ? "lavanda" : "trebol";
+          h < 0.48 ? "calendula" : h < 0.78 ? "lavanda" : "trebol";
         floresMuestra.push({ x: fx, z: fz, especie, fase: h * Math.PI * 2 });
         contadorFlores += 1;
+      }
+    }
+
+    // Muestreo de matas en flores existentes para dar volumen vegetal real
+    const matasExistentes: { x: number; z: number; fase: number }[] = [];
+    if (floresExistNorm.length > 0) {
+      for (let x = -95; x <= 95 && matasExistentes.length < 140; x += 8.5) {
+        for (let z = -95; z <= 95 && matasExistentes.length < 140; z += 8.5) {
+          const cae = floresExistNorm.some((fe) => puntoEnPoligono(x, z, fe.poli));
+          if (!cae) continue;
+          const h = Math.abs(Math.sin(x * 9.3 + z * 41.7) * 19381.13) % 1;
+          matasExistentes.push({ x, z, fase: h * Math.PI * 2 });
+        }
       }
     }
 
@@ -293,6 +306,7 @@ export function Vista3DPropuesta({
       floresExistNorm,
       franjasNorm,
       floresMuestra,
+      matasExistentes,
       plantasCultivo,
     };
   }, [metodo, superficieTotalHa, contorno, sectores, franjas]);
@@ -438,10 +452,10 @@ export function Vista3DPropuesta({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Fondo cielo suave
+      // Fondo cielo suave alineado con DESIGN.md (menta a papel)
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, "#e6f3ec");
-      grad.addColorStop(1, "#fafaf9");
+      grad.addColorStop(0, "#e3f6ef");
+      grad.addColorStop(1, "#f5f9f2");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
@@ -450,7 +464,7 @@ export function Vista3DPropuesta({
         escena.contornoNorm,
         -9,
         9,
-        { top: "#d8c3a5", lado: "#8c6d4f", borde: "#57534e" },
+        { top: "#d5c5ab", lado: "#7f6347", borde: "#45573a" },
         w,
         h,
       );
@@ -498,8 +512,8 @@ export function Vista3DPropuesta({
             dibujarLosaExtrusion(
               fe.poli,
               0.3,
-              3.2,
-              { top: "#8b5cf6", lado: "#6d28d9", borde: "rgba(255,255,255,0.35)" },
+              3.4,
+              { top: "#6d28d9", lado: "#4c1d95", borde: "rgba(255,255,255,0.3)" },
               w,
               h,
             ),
@@ -518,49 +532,78 @@ export function Vista3DPropuesta({
         ctx.fill();
       }
 
-      // 3) Franjas propuestas (con soporte para huecos / MultiPolygon)
+      // Matas vegetales con relieve sobre flores existentes
+      for (const me of escena.matasExistentes) {
+        const pb = proyectar(me.x, 4.1, me.z, w, h);
+        ctx.beginPath();
+        ctx.arc(pb.sx, pb.sy, Math.max(2, 3.3 * pb.escala), 0, Math.PI * 2);
+        ctx.fillStyle = "#3f6212";
+        ctx.fill();
+        const pf = proyectar(me.x, 6.2, me.z, w, h);
+        ctx.beginPath();
+        ctx.arc(pf.sx, pf.sy, Math.max(1.5, 2.2 * pf.escala), 0, Math.PI * 2);
+        ctx.fillStyle = "#c4b5fd";
+        ctx.fill();
+      }
+
+      // 3) Franjas propuestas: cantero botánico formal en ámbar/ocre + follaje denso (sin rosado plano)
       for (const f of escena.franjasNorm) {
         for (const poli of f.polis) {
           dibujarLosaExtrusion(
             poli,
             0.6,
-            2.6,
-            { top: "rgba(236, 72, 153, 0.88)", lado: "#be185d", borde: "#9d174d" },
+            3.0,
+            { top: "rgba(180, 95, 6, 0.88)", lado: "#78350f", borde: "#9a4e00" },
             w,
             h,
           );
         }
       }
 
-      // 4) Tallitos y flores 3D meciéndose suavemente sobre las franjas propuestas
+      // 4) Matas densas y ramilletes florales 3D sobre las franjas propuestas (sensación de robustez vegetal)
       const floresOrdenadas = escena.floresMuestra
         .map((fl) => ({
           fl,
-          depth: proyectar(fl.x, 5.5, fl.z, w, h).depth,
+          depth: proyectar(fl.x, 5.8, fl.z, w, h).depth,
         }))
         .sort((a, b) => b.depth - a.depth);
 
       for (const { fl } of floresOrdenadas) {
-        const brisa = Math.sin(cam.tiempo * 2.2 + fl.fase) * 1.0;
-        const p0 = proyectar(fl.x, 3.2, fl.z, w, h);
-        const p1 = proyectar(fl.x + brisa, 7.6, fl.z + brisa * 0.4, w, h);
+        const brisa = Math.sin(cam.tiempo * 2.0 + fl.fase) * 0.85;
+        const pBase = proyectar(fl.x, 3.8, fl.z, w, h);
+        const p1 = proyectar(fl.x + brisa, 8.2, fl.z + brisa * 0.4, w, h);
 
-        ctx.strokeStyle = "#16a34a";
+        // Colchón de follaje oliva en la base de cada mata
+        ctx.beginPath();
+        ctx.arc(pBase.sx, pBase.sy, Math.max(2.2, 3.9 * pBase.escala), 0, Math.PI * 2);
+        ctx.fillStyle = "#3f6212";
+        ctx.fill();
+
+        // Tallo verde oscuro
+        ctx.strokeStyle = "#365314";
         ctx.lineWidth = Math.max(1, 1.3 * p1.escala);
         ctx.beginPath();
-        ctx.moveTo(p0.sx, p0.sy);
+        ctx.moveTo(pBase.sx, pBase.sy);
         ctx.lineTo(p1.sx, p1.sy);
         ctx.stroke();
 
+        // Ramillete floral en paleta formal (dorado/ámbar, lavanda sobria y crema)
+        const r = Math.max(1.9, 3.0 * p1.escala);
         ctx.beginPath();
-        ctx.arc(p1.sx, p1.sy, Math.max(1.8, 2.8 * p1.escala), 0, Math.PI * 2);
+        ctx.arc(p1.sx, p1.sy, r, 0, Math.PI * 2);
         ctx.fillStyle =
           fl.especie === "calendula"
-            ? "#f97316"
+            ? "#d97706"
             : fl.especie === "lavanda"
-              ? "#a855f7"
-              : "#fef08a";
+              ? "#7c3aed"
+              : "#fef3c7";
         ctx.fill();
+        if (fl.especie === "calendula") {
+          ctx.beginPath();
+          ctx.arc(p1.sx, p1.sy, r * 0.45, 0, Math.PI * 2);
+          ctx.fillStyle = "#fef08a";
+          ctx.fill();
+        }
       }
 
       // 5) Etiquetas legibles de cada cultivo
@@ -605,8 +648,8 @@ export function Vista3DPropuesta({
   if (!escena) return null;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="relative overflow-hidden rounded-lg border border-stone-200 bg-stone-50">
+    <div className="flex flex-col gap-2.5">
+      <div className="relative overflow-hidden rounded-2xl border-[1.5px] border-borde bg-papel">
         <canvas
           ref={canvasRef}
           aria-label="Vista 3D interactiva de la propuesta de franjas florales sobre la finca"
@@ -637,7 +680,7 @@ export function Vista3DPropuesta({
             cam.zoom = Math.max(0.65, Math.min(1.85, cam.zoom - e.deltaY * 0.001));
           }}
         />
-        <span className="pointer-events-none absolute left-2.5 top-2 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-medium text-stone-700 shadow-xs">
+        <span className="pointer-events-none absolute left-3 top-2.5 rounded-full border border-borde bg-white/90 px-3 py-0.5 text-xs font-semibold text-bosque shadow-chica">
           Arrastrá para rotar 360° · Rueda para zoom
         </span>
       </div>
@@ -651,7 +694,7 @@ export function Vista3DPropuesta({
               camaraRef.current.pitch = 0.62;
               camaraRef.current.zoom = 1.05;
             }}
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 hover:bg-stone-50"
+            className="min-h-9 rounded-full border-[1.5px] border-borde bg-white px-3.5 py-1 font-semibold text-bosque transition hover:bg-menta"
           >
             Vista 3D
           </button>
@@ -662,7 +705,7 @@ export function Vista3DPropuesta({
               camaraRef.current.zoom = 1.0;
               setAutoRotar(false);
             }}
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 hover:bg-stone-50"
+            className="min-h-9 rounded-full border-[1.5px] border-borde bg-white px-3.5 py-1 font-semibold text-bosque transition hover:bg-menta"
           >
             Aérea
           </button>
@@ -672,7 +715,7 @@ export function Vista3DPropuesta({
               camaraRef.current.pitch = 0.28;
               camaraRef.current.zoom = 1.25;
             }}
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 hover:bg-stone-50"
+            className="min-h-9 rounded-full border-[1.5px] border-borde bg-white px-3.5 py-1 font-semibold text-bosque transition hover:bg-menta"
           >
             A nivel lote
           </button>
@@ -682,16 +725,16 @@ export function Vista3DPropuesta({
           <button
             type="button"
             onClick={() => setAutoRotar((v) => !v)}
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 hover:bg-stone-50"
+            className="min-h-9 rounded-full border-[1.5px] border-borde bg-white px-3.5 py-1 font-semibold text-bosque transition hover:bg-menta"
           >
             {autoRotar ? "Girar: ON" : "Girar: OFF"}
           </button>
           <button
             type="button"
             onClick={() => setMostrarAbejas((v) => !v)}
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 hover:bg-stone-50"
+            className="min-h-9 rounded-full border-[1.5px] border-borde bg-white px-3.5 py-1 font-semibold text-bosque transition hover:bg-menta"
           >
-            {mostrarAbejas ? "🐝 Polinizadores: ON" : "🐝 Polinizadores: OFF"}
+            {mostrarAbejas ? "Polinizadores: ON" : "Polinizadores: OFF"}
           </button>
         </div>
       </div>

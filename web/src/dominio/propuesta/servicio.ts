@@ -333,8 +333,13 @@ export async function prepararGeneracionPropuesta(
     plantasPublicadasEnEcorregion,
   });
 
+  const baseSuperficieHa =
+    diag.entrada.metodo !== "cuestionario" && diag.superficieCultivosHa > 0
+      ? diag.superficieCultivosHa
+      : diag.superficieTotalHa;
+
   const superficieAAgregarHa = calcularSuperficieAAgregarHa(
-    diag.superficieTotalHa,
+    baseSuperficieHa,
     diag.superficieFloresHa,
     objetivoPct,
   );

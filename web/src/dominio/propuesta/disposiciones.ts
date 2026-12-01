@@ -300,6 +300,121 @@ function contraerPoligonoMetros(
   return inter.geometry as PoligonoGeoJson;
 }
 
+// Expande un polígono plano en metros desplazando cada arista hacia afuera en `distanciaM`.
+// Se usa para formar bordes/collares que acompañan el contorno externo de cada cultivo.
+function expandirPoligonoMetros(
+  poligonoMetros: PoligonoGeoJson,
+  distanciaM: number,
+): PoligonoGeoJson | null {
+  if (distanciaM <= 0) return poligonoMetros;
+  const anillo = poligonoMetros.coordinates[0];
+  if (!anillo || anillo.length < 4) return null;
+
+  const n = anillo.length - 1;
+  const ccw = areaConSignoAnillo(anillo) >= 0;
+
+  const lineas: { p: Posicion2D; d: Posicion2D }[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = anillo[i];
+    const b = anillo[(i + 1) % n];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const largo = Math.hypot(dx, dy);
+    if (largo < 1e-6) continue;
+    // Normal exterior (opuesta a la interior)
+    const nx = ccw ? dy / largo : -dy / largo;
+    const ny = ccw ? -dx / largo : dx / largo;
+    lineas.push({
+      p: [a[0] + nx * distanciaM, a[1] + ny * distanciaM],
+      d: [dx / largo, dy / largo],
+    });
+  }
+
+  if (lineas.length < 3) return null;
+
+  const vertices: Posicion2D[] = [];
+  for (let i = 0; i < lineas.length; i += 1) {
+    const l1 = lineas[i];
+    const l2 = lineas[(i + 1) % lineas.length];
+    const denom = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0];
+    if (Math.abs(denom) < 1e-6) {
+      vertices.push(l2.p);
+    } else {
+      const rx = l2.p[0] - l1.p[0];
+      const ry = l2.p[1] - l1.p[1];
+      const t = (rx * l2.d[1] - ry * l2.d[0]) / denom;
+      vertices.push([l1.p[0] + t * l1.d[0], l1.p[1] + t * l1.d[1]]);
+    }
+  }
+  vertices.push([vertices[0][0], vertices[0][1]]);
+
+  const candidato: PoligonoGeoJson = { type: "Polygon", coordinates: [vertices] };
+  const areaOrig = calcularAreaPlanaM2(poligonoMetros);
+  const areaCand = calcularAreaPlanaM2(candidato);
+  const signoOrig = areaConSignoAnillo(anillo) >= 0;
+  const signoCand = areaConSignoAnillo(vertices) >= 0;
+
+  if (
+    areaCand > areaOrig &&
+    signoCand === signoOrig &&
+    validarPoligonoBasico(candidato, "croquis").valido
+  ) {
+    return candidato;
+  }
+
+  // Fallback seguro: escalar desde el centroide.
+  const box = bboxAnillo(anillo);
+  const dimMin = Math.max(1, Math.min(box.maxX - box.minX, box.maxY - box.minY));
+  const escala = 1 + (2 * distanciaM) / dimMin;
+  const centro = centroideAnillo(anillo);
+  return {
+    type: "Polygon",
+    coordinates: [
+      anillo.map(([x, y]) => [
+        centro[0] + (x - centro[0]) * escala,
+        centro[1] + (y - centro[1]) * escala,
+      ]),
+    ],
+  };
+}
+
+// Genera collares florales pegados por afuera de cada cultivo, dentro del contorno y sin superponerse entre sí.
+function construirCollarAlrededorCultivosMetros(
+  cultivosMetros: readonly PoligonoGeoJson[],
+  contornoMetros: PoligonoGeoJson,
+  anchoM: number,
+  restriccion?: Feature<Polygon | MultiPolygon>,
+): GeometriaFranja[] {
+  const contornoFeat = turfPolygon(contornoMetros.coordinates);
+  const collares: GeometriaFranja[] = [];
+
+  for (const cult of cultivosMetros) {
+    const expandido = expandirPoligonoMetros(cult, anchoM);
+    if (!expandido) continue;
+    let actual: Feature<Polygon | MultiPolygon> | null = intersectarSeguro(
+      turfPolygon(expandido.coordinates),
+      contornoFeat,
+    );
+    if (!actual) continue;
+    if (restriccion) {
+      actual = intersectarSeguro(actual, restriccion);
+      if (!actual) continue;
+    }
+    for (const otroCult of cultivosMetros) {
+      if (!actual) break;
+      actual = restarSeguro(actual, turfPolygon(otroCult.coordinates));
+    }
+    for (const previo of collares) {
+      if (!actual) break;
+      actual = restarSeguro(actual, featureDesdeGeometria(previo));
+    }
+    if (actual && calcularAreaPlanaM2(actual.geometry) > 2) {
+      collares.push(actual.geometry);
+    }
+  }
+  return collares;
+}
+
 // Resta los sectores de flores existentes a una lista de geometrías de franjas para obtener la superficie NUEVA (§4.2).
 function calcularAreaNuevaFloresM2(
   franjas: readonly GeometriaFranja[],
@@ -524,6 +639,9 @@ function empaquetarAlternativa(params: {
   const superficieLibreUsadaHa = redondearHectareas(
     Math.max(0, superficieNuevaFloresHa - perdidas.totalHa),
   );
+  const superficieCultivosHa = redondearHectareas(
+    sectoresCultivo.reduce((acc, s) => acc + s.superficieHa, 0),
+  );
   const porcentajeLogrado =
     entrada.superficieTotalHa > 0
       ? Math.round(
@@ -532,6 +650,13 @@ function empaquetarAlternativa(params: {
             1000,
         ) / 10
       : 0;
+  const porcentajeSobreCultivos =
+    superficieCultivosHa > 0
+      ? Math.round(
+          ((entrada.superficieFloresActualHa + superficieNuevaFloresHa) / superficieCultivosHa) *
+            1000,
+        ) / 10
+      : null;
 
   const llegaAlObjetivo =
     areaAAgregarM2 <= 0 || supNuevaM2 >= areaAAgregarM2 * (1 - LIMITES_PROPUESTA.toleranciaSuperficie);
@@ -543,6 +668,7 @@ function empaquetarAlternativa(params: {
     (anchoRedondeado < LIMITES_PROPUESTA.anchoMinM ||
       anchoRedondeado > LIMITES_PROPUESTA.anchoMaxM);
 
+  const pctReferenciaAviso = porcentajeSobreCultivos ?? porcentajeLogrado;
   const avisos: AvisoPropuesta[] = [];
   if (entrada.objetivoPct < LIMITES_PROPUESTA.objetivoRecomendadoPct) {
     avisos.push({
@@ -554,8 +680,8 @@ function empaquetarAlternativa(params: {
     avisos.push({
       codigo: "no_llega_objetivo",
       mensaje: params.parametros.respetarCultivos
-        ? `Respetando todos los cultivos (0 ha cedidas), esta disposición alcanza ${porcentajeLogrado.toLocaleString("es-AR")} % y no llega al objetivo del ${entrada.objetivoPct.toLocaleString("es-AR")} %.`
-        : `Esta disposición alcanza ${porcentajeLogrado.toLocaleString("es-AR")} % y no llega al objetivo del ${entrada.objetivoPct.toLocaleString("es-AR")} %.`,
+        ? `Respetando todos los cultivos (0 ha cedidas), esta disposición alcanza ${pctReferenciaAviso.toLocaleString("es-AR")} % sobre el área cultivada (${porcentajeLogrado.toLocaleString("es-AR")} % del predio) y no llega al objetivo del ${entrada.objetivoPct.toLocaleString("es-AR")} %.`
+        : `Esta disposición alcanza ${pctReferenciaAviso.toLocaleString("es-AR")} % (${porcentajeLogrado.toLocaleString("es-AR")} % del predio) y no llega al objetivo del ${entrada.objetivoPct.toLocaleString("es-AR")} %.`,
     });
   }
   if (anchoFueraDeRango && anchoRedondeado !== null) {
@@ -577,6 +703,8 @@ function empaquetarAlternativa(params: {
     superficieNuevaFloresHa,
     superficieLibreUsadaHa,
     porcentajeLogrado,
+    porcentajeSobreCultivos,
+    superficieCultivosHa,
     anchoResultanteM: anchoRedondeado,
     perimetroFranjasM: Math.round(perimetroM * 10) / 10,
     perdidaPorCultivo: perdidas.items,
@@ -588,6 +716,7 @@ function empaquetarAlternativa(params: {
 }
 
 // Genera una disposición puntual con parámetros elegibles (usado tanto para comparar como al ajustar parámetros).
+// Cuando la finca tiene sectores de cultivo, ajusta las franjas alrededor/sobre los cultivos (en lugar del predio vacío).
 export function generarUnaDisposicionEspacial(
   entrada: EntradaEspacialPropuesta,
   disposicion: Exclude<DisposicionPropuesta, "texto">,
@@ -601,8 +730,14 @@ export function generarUnaDisposicionEspacial(
     .filter((s) => s.tipo === "sector_flores")
     .map((s) => s.geometria);
 
+  // Base de cálculo: el área cultivada si existen sectores de cultivo; si no, la superficie total del predio.
+  const superficieCultivosHa = redondearHectareas(
+    sectoresCultivo.reduce((acc, s) => acc + s.superficieHa, 0),
+  );
+  const baseSuperficieHa = superficieCultivosHa > 0 ? superficieCultivosHa : entrada.superficieTotalHa;
+
   const aAgregarHa = calcularSuperficieAAgregarHa(
-    entrada.superficieTotalHa,
+    baseSuperficieHa,
     entrada.superficieFloresActualHa,
     entrada.objetivoPct,
   );
@@ -634,6 +769,49 @@ export function generarUnaDisposicionEspacial(
   const dimMinM = Math.max(1, Math.min(boxM.maxX - boxM.minX, boxM.maxY - boxM.minY));
   const dimMaxM = Math.max(1, Math.max(boxM.maxX - boxM.minX, boxM.maxY - boxM.minY));
 
+  const cultivosMetros = sectoresCultivo.map(
+    (s) => proyectarGeometria(s.geometria, proy.aMetros) as PoligonoGeoJson,
+  );
+  const poligonosBaseMetros = cultivosMetros.length > 0 ? cultivosMetros : [contornoMetros];
+  const dimMinBaseM = Math.max(
+    1,
+    Math.min(
+      ...poligonosBaseMetros.map((p) => {
+        const b = bboxAnillo(p.coordinates[0]);
+        return Math.max(1, Math.min(b.maxX - b.minX, b.maxY - b.minY));
+      }),
+    ),
+  );
+  const dimMaxBaseM = Math.max(
+    1,
+    Math.max(
+      ...poligonosBaseMetros.map((p) => {
+        const b = bboxAnillo(p.coordinates[0]);
+        return Math.max(1, Math.max(b.maxX - b.minX, b.maxY - b.minY));
+      }),
+    ),
+  );
+
+  // Caja envolvente de los cultivos (para centrar corredores/islas libres en la zona productiva).
+  const puntosCultivosM = cultivosMetros.flatMap((c) => c.coordinates[0] ?? []);
+  const boxCultivosM = puntosCultivosM.length > 0 ? bboxAnillo(puntosCultivosM) : boxM;
+  const rectZonaCultivosM = (() => {
+    const margen = Math.min(dimMaxM * 0.25, Math.max(12, dimMinM * 0.15));
+    const expandida = rectanguloGeo(
+      Math.max(boxM.minX, boxCultivosM.minX - margen),
+      Math.max(boxM.minY, boxCultivosM.minY - margen),
+      Math.min(boxM.maxX, boxCultivosM.maxX + margen),
+      Math.min(boxM.maxY, boxCultivosM.maxY + margen),
+    );
+    const inter = intersectarSeguro(
+      turfPolygon(expandida.coordinates),
+      turfPolygon(contornoMetros.coordinates),
+    );
+    return inter && inter.geometry.type === "Polygon"
+      ? (inter.geometry as PoligonoGeoJson)
+      : contornoMetros;
+  })();
+
   const aSistema = (geos: GeometriaFranja[]) =>
     geos.map((g) => proyectarGeometria(g, proy.aSistema));
 
@@ -642,7 +820,7 @@ export function generarUnaDisposicionEspacial(
   const filtrarCultivos = (geos: GeometriaFranja[]) =>
     respetarCultivos ? recortarFranjasSinCultivos(geos, sectoresCultivo, entrada.metodo) : geos;
 
-  // 1. USAR LA SUPERFICIE LIBRE (solo si alcanza para cubrir lo que falta — §4.2, CA-05-03)
+  // 1. USAR LA SUPERFICIE LIBRE (pegada a los cultivos cuando hay cultivos — §4.2, CA-05-03)
   if (disposicion === "superficie_libre") {
     const libreGeo =
       entrada.superficieLibre ??
@@ -659,49 +837,77 @@ export function generarUnaDisposicionEspacial(
       return null;
     }
 
-    let elegidaGeo: GeometriaFranja = libreGeo;
-    // Si sobra superficie libre, recortamos desde el borde hacia adentro por bisección (§4.2).
+    let elegidasGeo: GeometriaFranja[] = [libreGeo];
+    // Si sobra superficie libre, priorizamos una franja pegada alrededor de los cultivos.
     if (areaLibreM2 > areaAAgregarM2 * (1 + LIMITES_PROPUESTA.toleranciaSuperficie)) {
       const libreMetros = proyectarGeometria(libreGeo, proy.aMetros);
       const libreFeat = featureDesdeGeometria(libreMetros);
       let lo = 0.5;
-      let hi = dimMaxM / 2;
-      let mejorGeo: GeometriaFranja = libreMetros;
+      let hi = dimMaxM;
+      let mejoresM: GeometriaFranja[] = [libreMetros];
       let mejorErr = Math.abs(areaLibreM2 - areaAAgregarM2);
 
-      for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
-        verificarDeadline(inicioMs, limiteMs);
-        const mid = (lo + hi) / 2;
-        const perim = construirFranjaPerimetralMetros(contornoMetros, mid);
-        let recorte: GeometriaFranja | null = null;
-        if (perim) {
-          const inter = intersectarSeguro(libreFeat, featureDesdeGeometria(perim.franja));
-          if (inter) recorte = inter.geometry;
+      if (cultivosMetros.length > 0) {
+        for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
+          verificarDeadline(inicioMs, limiteMs);
+          const mid = (lo + hi) / 2;
+          const collares = construirCollarAlrededorCultivosMetros(
+            cultivosMetros,
+            contornoMetros,
+            mid,
+            libreFeat,
+          );
+          const a = collares.reduce((acc, g) => acc + calcularAreaPlanaM2(g), 0);
+          const err = Math.abs(a - areaAAgregarM2);
+          if (collares.length > 0 && err < mejorErr) {
+            mejorErr = err;
+            mejoresM = collares;
+          }
+          if (err <= areaAAgregarM2 * 0.003) break;
+          if (a < areaAAgregarM2) lo = mid;
+          else hi = mid;
         }
-        const a = recorte ? calcularAreaPlanaM2(recorte) : areaLibreM2;
-        const err = Math.abs(a - areaAAgregarM2);
-        if (recorte && err < mejorErr) {
-          mejorErr = err;
-          mejorGeo = recorte;
-        }
-        if (err <= areaAAgregarM2 * 0.003) break;
-        if (a < areaAAgregarM2) lo = mid;
-        else hi = mid;
       }
-      elegidaGeo = proyectarGeometria(mejorGeo, proy.aSistema);
+
+      // Si los collares no alcanzaron (o no había cultivos), recortamos desde el borde exterior.
+      if (mejorErr > areaAAgregarM2 * LIMITES_PROPUESTA.toleranciaSuperficie) {
+        let loB = 0.5;
+        let hiB = dimMaxM / 2;
+        for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
+          verificarDeadline(inicioMs, limiteMs);
+          const mid = (loB + hiB) / 2;
+          const perim = construirFranjaPerimetralMetros(contornoMetros, mid);
+          let recorte: GeometriaFranja | null = null;
+          if (perim) {
+            const inter = intersectarSeguro(libreFeat, featureDesdeGeometria(perim.franja));
+            if (inter) recorte = inter.geometry;
+          }
+          const a = recorte ? calcularAreaPlanaM2(recorte) : areaLibreM2;
+          const err = Math.abs(a - areaAAgregarM2);
+          if (recorte && err < mejorErr) {
+            mejorErr = err;
+            mejoresM = [recorte];
+          }
+          if (err <= areaAAgregarM2 * 0.003) break;
+          if (a < areaAAgregarM2) loB = mid;
+          else hiB = mid;
+        }
+      }
+      elegidasGeo = aSistema(mejoresM);
     }
 
     return empaquetarAlternativa({
       disposicion: "superficie_libre",
       parametros: paramRespeto,
-      franjas: [
-        {
-          id: "franja-libre-1",
-          etiqueta: "Superficie libre aprovechada",
-          subtipo: "superficie_libre",
-          geometria: elegidaGeo,
-        },
-      ],
+      franjas: elegidasGeo.map((geo, idx) => ({
+        id: `franja-libre-${idx + 1}`,
+        etiqueta:
+          cultivosMetros.length > 0
+            ? "Borde floral libre junto al cultivo"
+            : "Superficie libre aprovechada",
+        subtipo: "superficie_libre",
+        geometria: geo,
+      })),
       anchoResultanteM: null,
       entrada,
       areaAAgregarM2,
@@ -710,10 +916,10 @@ export function generarUnaDisposicionEspacial(
     });
   }
 
-  // 2. PERIMETRAL (CA-05-05)
+  // 2. PERIMETRAL alrededor de los cultivos (CA-05-05)
   if (disposicion === "perimetral") {
     let lo = 0.5;
-    let hi = Math.max(1, dimMinM * 0.49);
+    let hi = respetarCultivos && cultivosMetros.length > 0 ? dimMaxM : Math.max(1, dimMinBaseM * 0.49);
     let mejoresFranjas: GeometriaFranja[] = [];
     let mejorAncho = 0;
     let mejorErr = Infinity;
@@ -721,12 +927,23 @@ export function generarUnaDisposicionEspacial(
     for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
       verificarDeadline(inicioMs, limiteMs);
       const mid = (lo + hi) / 2;
-      const res = construirFranjaPerimetralMetros(contornoMetros, mid);
-      if (!res) {
+
+      let geosM: GeometriaFranja[] = [];
+      if (respetarCultivos && cultivosMetros.length > 0) {
+        geosM = construirCollarAlrededorCultivosMetros(cultivosMetros, contornoMetros, mid);
+      } else {
+        for (const poliM of poligonosBaseMetros) {
+          const res = construirFranjaPerimetralMetros(poliM, mid);
+          if (res) geosM.push(res.franja);
+        }
+      }
+
+      if (geosM.length === 0) {
         hi = mid;
         continue;
       }
-      const enSistema = filtrarCultivos([proyectarGeometria(res.franja, proy.aSistema)]);
+
+      const enSistema = filtrarCultivos(aSistema(geosM));
       const nuevaM2 = calcularAreaNuevaFloresM2(enSistema, sectoresFlores, entrada.metodo);
       const err = Math.abs(nuevaM2 - areaAAgregarM2);
       if (enSistema.length > 0 && err < mejorErr) {
@@ -742,8 +959,8 @@ export function generarUnaDisposicionEspacial(
     const franjas: FranjaPropuesta[] = mejoresFranjas.map((geo, idx) => ({
       id: `franja-perimetral-${idx + 1}`,
       etiqueta: respetarCultivos
-        ? "Cerco perimetral (acompañando cultivos)"
-        : "Cerco perimetral floral",
+        ? "Borde floral acompañando cultivo"
+        : "Cerco perimetral del cultivo",
       subtipo: "perimetral",
       geometria: geo,
     }));
@@ -760,16 +977,17 @@ export function generarUnaDisposicionEspacial(
     });
   }
 
-  // 3. CORREDORES TRANSVERSALES (1..6 corredores, ángulo 0..180°)
+  // 3. CORREDORES TRANSVERSALES sobre los cultivos (1..6 corredores, ángulo 0..180°)
   if (disposicion === "transversal") {
     const cantidadCorredores = Math.max(
       LIMITES_PROPUESTA.minCorredores,
       Math.min(LIMITES_PROPUESTA.maxCorredores, Math.trunc(parametros.cantidadCorredores ?? 2)),
     );
     const anguloGrados = Math.max(0, Math.min(180, Math.round(parametros.anguloGrados ?? 0)));
+    const basesTransversal = respetarCultivos && cultivosMetros.length > 0 ? [rectZonaCultivosM] : poligonosBaseMetros;
 
     let lo = 0.5;
-    let hi = Math.max(2, dimMaxM / cantidadCorredores);
+    let hi = Math.max(2, (respetarCultivos ? dimMaxM : dimMaxBaseM) / cantidadCorredores);
     let mejores: GeometriaFranja[] = [];
     let mejorAncho = 0;
     let mejorErr = Infinity;
@@ -777,7 +995,10 @@ export function generarUnaDisposicionEspacial(
     for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
       verificarDeadline(inicioMs, limiteMs);
       const mid = (lo + hi) / 2;
-      const geosM = construirTransversalesMetros(contornoMetros, cantidadCorredores, anguloGrados, mid);
+      const geosM: GeometriaFranja[] = [];
+      for (const baseM of basesTransversal) {
+        geosM.push(...construirTransversalesMetros(baseM, cantidadCorredores, anguloGrados, mid));
+      }
       const geosS = filtrarCultivos(aSistema(geosM));
       const nuevaM2 = calcularAreaNuevaFloresM2(geosS, sectoresFlores, entrada.metodo);
       const err = Math.abs(nuevaM2 - areaAAgregarM2);
@@ -796,7 +1017,7 @@ export function generarUnaDisposicionEspacial(
       parametros: { cantidadCorredores, anguloGrados, ...paramRespeto },
       franjas: mejores.map((g, idx) => ({
         id: `franja-transversal-${idx + 1}`,
-        etiqueta: `Corredor transversal #${idx + 1}`,
+        etiqueta: `Corredor floral #${idx + 1}`,
         subtipo: "transversal",
         geometria: g,
       })),
@@ -808,12 +1029,35 @@ export function generarUnaDisposicionEspacial(
     });
   }
 
-  // 4. ISLAS CENTRALES (1..9 islas)
+  // 4. ISLAS DE BIODIVERSIDAD sobre o junto a los cultivos (1..9 islas)
   if (disposicion === "islas") {
     const cantidadIslas = Math.max(
       LIMITES_PROPUESTA.minIslas,
       Math.min(LIMITES_PROPUESTA.maxIslas, Math.trunc(parametros.cantidadIslas ?? 4)),
     );
+
+    const basesIslas = respetarCultivos && cultivosMetros.length > 0 ? [rectZonaCultivosM] : poligonosBaseMetros;
+    // Repartimos las islas entre los cultivos más grandes (al menos 1 por cultivo hasta agotar cantidadIslas).
+    const basesOrdenadas = [...basesIslas]
+      .map((geo) => ({ geo, area: calcularAreaPlanaM2(geo) }))
+      .sort((a, b) => b.area - a.area)
+      .slice(0, cantidadIslas);
+    const totalAreaBases = Math.max(
+      1,
+      basesOrdenadas.reduce((acc, b) => acc + b.area, 0),
+    );
+    const cuotasIslas = basesOrdenadas.map((b) => Math.max(1, Math.round((b.area / totalAreaBases) * cantidadIslas)));
+    let sumaCuotas = cuotasIslas.reduce((a, b) => a + b, 0);
+    while (sumaCuotas > cantidadIslas) {
+      const idxMax = cuotasIslas.findIndex((c) => c === Math.max(...cuotasIslas) && c > 1);
+      if (idxMax < 0) break;
+      cuotasIslas[idxMax] -= 1;
+      sumaCuotas -= 1;
+    }
+    while (sumaCuotas < cantidadIslas && cuotasIslas.length > 0) {
+      cuotasIslas[0] += 1;
+      sumaCuotas += 1;
+    }
 
     let lo = 0.05;
     let hi = 0.96;
@@ -823,7 +1067,10 @@ export function generarUnaDisposicionEspacial(
     for (let i = 0; i < LIMITES_PROPUESTA.maxIteracionesBiseccion; i += 1) {
       verificarDeadline(inicioMs, limiteMs);
       const mid = (lo + hi) / 2;
-      const geosM = construirIslasMetros(contornoMetros, cantidadIslas, mid);
+      const geosM: GeometriaFranja[] = [];
+      basesOrdenadas.forEach((b, idx) => {
+        geosM.push(...construirIslasMetros(b.geo, cuotasIslas[idx], mid));
+      });
       const geosS = filtrarCultivos(aSistema(geosM));
       const nuevaM2 = calcularAreaNuevaFloresM2(geosS, sectoresFlores, entrada.metodo);
       const err = Math.abs(nuevaM2 - areaAAgregarM2);
@@ -853,98 +1100,139 @@ export function generarUnaDisposicionEspacial(
     });
   }
 
-  // 5. MATRIZ (Perimetral 50 % + Corredores internos 50 %)
+  // 5. MATRIZ (Perimetral 50 % + Corredores internos 50 % sobre los cultivos)
   const cantidadCorredores = Math.max(
     LIMITES_PROPUESTA.minCorredores,
     Math.min(LIMITES_PROPUESTA.maxCorredores, Math.trunc(parametros.cantidadCorredores ?? 2)),
   );
   const anguloGrados = Math.max(0, Math.min(180, Math.round(parametros.anguloGrados ?? 0)));
 
-  // Primero resolvemos el borde perimetral al 50 % del área a agregar.
   const objetivoMitadM2 = areaAAgregarM2 * 0.5;
   let loP = 0.5;
-  let hiP = Math.max(1, dimMinM * 0.35);
-  let mejorPerim: { franja: GeometriaFranja; inner: PoligonoGeoJson } | null = null;
+  let hiP = respetarCultivos && cultivosMetros.length > 0 ? dimMaxM * 0.5 : Math.max(1, dimMinBaseM * 0.35);
+  let mejoresPerimRes: { franja: GeometriaFranja; inner: PoligonoGeoJson }[] = [];
+  let mejoresCollaresM: GeometriaFranja[] = [];
   let anchoPerim = 0;
   let errP = Infinity;
 
   for (let i = 0; i < Math.min(25, LIMITES_PROPUESTA.maxIteracionesBiseccion); i += 1) {
     verificarDeadline(inicioMs, limiteMs);
     const mid = (loP + hiP) / 2;
-    const res = construirFranjaPerimetralMetros(contornoMetros, mid);
-    if (!res) {
-      hiP = mid;
-      continue;
+
+    if (respetarCultivos && cultivosMetros.length > 0) {
+      const collares = construirCollarAlrededorCultivosMetros(cultivosMetros, contornoMetros, mid);
+      const enS = filtrarCultivos(aSistema(collares));
+      const nuevaM2 = calcularAreaNuevaFloresM2(enS, sectoresFlores, entrada.metodo);
+      const e = Math.abs(nuevaM2 - objetivoMitadM2);
+      if (collares.length > 0 && e < errP) {
+        errP = e;
+        mejoresCollaresM = collares;
+        anchoPerim = mid;
+      }
+      if (e <= objetivoMitadM2 * 0.005) break;
+      if (nuevaM2 < objetivoMitadM2) loP = mid;
+      else hiP = mid;
+    } else {
+      const resultados: { franja: GeometriaFranja; inner: PoligonoGeoJson }[] = [];
+      for (const poliM of poligonosBaseMetros) {
+        const res = construirFranjaPerimetralMetros(poliM, mid);
+        if (res) resultados.push(res);
+      }
+      if (resultados.length === 0) {
+        hiP = mid;
+        continue;
+      }
+      const enS = filtrarCultivos(aSistema(resultados.map((r) => r.franja)));
+      const nuevaM2 = calcularAreaNuevaFloresM2(enS, sectoresFlores, entrada.metodo);
+      const e = Math.abs(nuevaM2 - objetivoMitadM2);
+      if (e < errP) {
+        errP = e;
+        mejoresPerimRes = resultados;
+        anchoPerim = mid;
+      }
+      if (e <= objetivoMitadM2 * 0.005) break;
+      if (nuevaM2 < objetivoMitadM2) loP = mid;
+      else hiP = mid;
     }
-    const enS = filtrarCultivos([proyectarGeometria(res.franja, proy.aSistema)]);
-    const nuevaM2 = calcularAreaNuevaFloresM2(enS, sectoresFlores, entrada.metodo);
-    const e = Math.abs(nuevaM2 - objetivoMitadM2);
-    if (e < errP) {
-      errP = e;
-      mejorPerim = res;
-      anchoPerim = mid;
-    }
-    if (e <= objetivoMitadM2 * 0.005) break;
-    if (nuevaM2 < objetivoMitadM2) loP = mid;
-    else hiP = mid;
   }
 
   const franjasMatriz: FranjaPropuesta[] = [];
-  let cubiertoPerimM2 = 0;
-  if (mejorPerim) {
-    const perimsS = filtrarCultivos([proyectarGeometria(mejorPerim.franja, proy.aSistema)]);
-    cubiertoPerimM2 = calcularAreaNuevaFloresM2(perimsS, sectoresFlores, entrada.metodo);
-    perimsS.forEach((g, idx) => {
+  const geosPerimM =
+    respetarCultivos && cultivosMetros.length > 0
+      ? mejoresCollaresM
+      : mejoresPerimRes.map((r) => r.franja);
+  const perimsS = filtrarCultivos(aSistema(geosPerimM));
+  const cubiertoPerimM2 = calcularAreaNuevaFloresM2(perimsS, sectoresFlores, entrada.metodo);
+  perimsS.forEach((g, idx) => {
+    franjasMatriz.push({
+      id: idx === 0 ? "franja-matriz-perimetro" : `franja-matriz-perimetro-${idx + 1}`,
+      etiqueta: "Cerco perimetral (matriz)",
+      subtipo: "perimetral",
+      geometria: g,
+    });
+  });
+
+  const restanteM2 = Math.max(0, areaAAgregarM2 - cubiertoPerimM2);
+  const zonasInternasM =
+    respetarCultivos && cultivosMetros.length > 0
+      ? [rectZonaCultivosM]
+      : mejoresPerimRes.map((r) => r.inner);
+
+  if (restanteM2 > 10 && zonasInternasM.length > 0) {
+    const innerDimMax = Math.max(
+      1,
+      Math.max(
+        ...zonasInternasM.map((z) => {
+          const b = bboxAnillo(z.coordinates[0]);
+          return Math.max(1, Math.max(b.maxX - b.minX, b.maxY - b.minY));
+        }),
+      ),
+    );
+    let loC = 0.5;
+    let hiC = Math.max(2, innerDimMax / cantidadCorredores);
+    let mejoresC: GeometriaFranja[] = [];
+    let errC = Infinity;
+
+    for (let i = 0; i < Math.min(25, LIMITES_PROPUESTA.maxIteracionesBiseccion); i += 1) {
+      verificarDeadline(inicioMs, limiteMs);
+      const mid = (loC + hiC) / 2;
+      let geosM: GeometriaFranja[] = [];
+      for (const zonaM of zonasInternasM) {
+        geosM.push(...construirTransversalesMetros(zonaM, cantidadCorredores, anguloGrados, mid));
+      }
+      // En modo respetarCultivos, evitar superponer los corredores con el collar perimetral ya agregado.
+      if (respetarCultivos && geosPerimM.length > 0) {
+        geosM = geosM
+          .map((g) => {
+            let actual: Feature<Polygon | MultiPolygon> | null = featureDesdeGeometria(g);
+            for (const p of geosPerimM) {
+              if (!actual) break;
+              actual = restarSeguro(actual, featureDesdeGeometria(p));
+            }
+            return actual && calcularAreaPlanaM2(actual.geometry) > 2 ? actual.geometry : null;
+          })
+          .filter((g): g is GeometriaFranja => g !== null);
+      }
+      const geosS = filtrarCultivos(aSistema(geosM));
+      const nuevaM2 = calcularAreaNuevaFloresM2(geosS, sectoresFlores, entrada.metodo);
+      const e = Math.abs(nuevaM2 - restanteM2);
+      if (geosS.length > 0 && e < errC) {
+        errC = e;
+        mejoresC = geosS;
+      }
+      if (e <= restanteM2 * 0.005) break;
+      if (nuevaM2 < restanteM2) loC = mid;
+      else hiC = mid;
+    }
+
+    mejoresC.forEach((g, idx) => {
       franjasMatriz.push({
-        id: idx === 0 ? "franja-matriz-perimetro" : `franja-matriz-perimetro-${idx + 1}`,
-        etiqueta: "Cerco perimetral (matriz)",
-        subtipo: "perimetral",
+        id: `franja-matriz-corredor-${idx + 1}`,
+        etiqueta: `Corredor interno #${idx + 1}`,
+        subtipo: "matriz_corredor",
         geometria: g,
       });
     });
-
-    const restanteM2 = Math.max(0, areaAAgregarM2 - cubiertoPerimM2);
-    if (restanteM2 > 10) {
-      const innerBox = bboxAnillo(mejorPerim.inner.coordinates[0]);
-      const innerDimMax = Math.max(
-        1,
-        Math.max(innerBox.maxX - innerBox.minX, innerBox.maxY - innerBox.minY),
-      );
-      let loC = 0.5;
-      let hiC = Math.max(2, innerDimMax / cantidadCorredores);
-      let mejoresC: GeometriaFranja[] = [];
-      let errC = Infinity;
-
-      for (let i = 0; i < Math.min(25, LIMITES_PROPUESTA.maxIteracionesBiseccion); i += 1) {
-        verificarDeadline(inicioMs, limiteMs);
-        const mid = (loC + hiC) / 2;
-        const geosM = construirTransversalesMetros(
-          mejorPerim.inner,
-          cantidadCorredores,
-          anguloGrados,
-          mid,
-        );
-        const geosS = filtrarCultivos(aSistema(geosM));
-        const nuevaM2 = calcularAreaNuevaFloresM2(geosS, sectoresFlores, entrada.metodo);
-        const e = Math.abs(nuevaM2 - restanteM2);
-        if (geosS.length > 0 && e < errC) {
-          errC = e;
-          mejoresC = geosS;
-        }
-        if (e <= restanteM2 * 0.005) break;
-        if (nuevaM2 < restanteM2) loC = mid;
-        else hiC = mid;
-      }
-
-      mejoresC.forEach((g, idx) => {
-        franjasMatriz.push({
-          id: `franja-matriz-corredor-${idx + 1}`,
-          etiqueta: `Corredor interno #${idx + 1}`,
-          subtipo: "matriz_corredor",
-          geometria: g,
-        });
-      });
-    }
   }
 
   return empaquetarAlternativa({
@@ -972,8 +1260,15 @@ export function generarAlternativasEspaciales(
   const respetarCultivos = Boolean(opciones?.respetarCultivos);
   const baseParam: ParametrosDisposicion = respetarCultivos ? { respetarCultivos: true } : {};
 
+  const superficieCultivosHa = redondearHectareas(
+    entrada.sectores
+      .filter((s) => s.tipo === "cultivo")
+      .reduce((acc, s) => acc + s.superficieHa, 0),
+  );
+  const baseSuperficieHa = superficieCultivosHa > 0 ? superficieCultivosHa : entrada.superficieTotalHa;
+
   const aAgregarHa = calcularSuperficieAAgregarHa(
-    entrada.superficieTotalHa,
+    baseSuperficieHa,
     entrada.superficieFloresActualHa,
     entrada.objetivoPct,
   );

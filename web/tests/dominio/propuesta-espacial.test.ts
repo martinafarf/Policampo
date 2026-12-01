@@ -358,6 +358,50 @@ describe("Diseño espacial de propuestas de rediseño (Esp. 05 T1)", () => {
 
     const perim = alts.find((a) => a.disposicion === "perimetral");
     expect(perim).toBeDefined();
-    expect(perim?.porcentajeLogrado).toBeGreaterThanOrEqual(19.5);
+    expect(perim?.porcentajeSobreCultivos).toBeGreaterThanOrEqual(19.5);
+    expect(perim?.porcentajeLogrado).toBeCloseTo(12.8, 0);
+  });
+
+  it("ajusta las franjas al área de los cultivos (no al predio vacío) e informa ambos porcentajes", () => {
+    const contorno = crearContornoCroquis(4); // 200x200 = 4 ha
+    const cultivoPequeno: PoligonoGeoJson = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [50, 50],
+          [150, 50],
+          [150, 150],
+          [50, 150],
+          [50, 50],
+        ],
+      ],
+    }; // 100x100 = 1 ha en el centro de una finca de 4 ha
+
+    const alts = generarAlternativasEspaciales({
+      metodo: "croquis",
+      superficieTotalHa: 4,
+      superficieFloresActualHa: 0,
+      objetivoPct: 20,
+      contorno,
+      sectores: [
+        {
+          id: "c1",
+          nombre: "Lote Pimiento",
+          tipo: "cultivo",
+          cultivoNombre: "Pimiento",
+          superficieHa: 1,
+          geometria: cultivoPequeno,
+        },
+      ],
+    });
+
+    const perim = alts.find((a) => a.disposicion === "perimetral");
+    expect(perim).toBeDefined();
+    // 20 % sobre 1 ha cultivada = ~0,20 ha (no 0,80 ha del predio total)
+    expect(perim!.superficieNuevaFloresHa).toBeGreaterThan(0.18);
+    expect(perim!.superficieNuevaFloresHa).toBeLessThan(0.22);
+    expect(perim!.porcentajeSobreCultivos).toBeCloseTo(20, 0);
+    expect(perim!.porcentajeLogrado).toBeCloseTo(5, 0);
+    expect(perim!.llegaAlObjetivo).toBe(true);
   });
 });

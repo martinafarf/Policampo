@@ -111,6 +111,9 @@ export interface AlternativaEspacial {
   superficieNuevaFloresHa: number;
   superficieLibreUsadaHa: number;
   porcentajeLogrado: number;
+  /** Porcentaje de flores calculado respecto del área cultivada (cuando la finca tiene cultivos). */
+  porcentajeSobreCultivos?: number | null;
+  superficieCultivosHa?: number;
   anchoResultanteM: number | null;
   perimetroFranjasM: number;
   perdidaPorCultivo: PerdidaCultivoItem[];

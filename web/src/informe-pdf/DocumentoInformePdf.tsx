@@ -294,8 +294,8 @@ function DibujoTerrenoPdf({ foto }: { foto: FotoInforme }) {
             <Path
               key={`sec-${idx}`}
               d={pathDe(s.geometria)}
-              fill={s.tipo === "sector_flores" ? "#e9d5ff" : "#dcfce7"}
-              stroke={s.tipo === "sector_flores" ? "#7e22ce" : "#15803d"}
+              fill={s.tipo === "sector_flores" ? "#ede9fe" : "#dcfce7"}
+              stroke={s.tipo === "sector_flores" ? "#5b21b6" : "#15803d"}
               strokeWidth={1}
             />
           ) : null,
@@ -304,9 +304,19 @@ function DibujoTerrenoPdf({ foto }: { foto: FotoInforme }) {
           <Path
             key={`fr-${idx}`}
             d={pathDe(f.geometria)}
-            fill="#fbcfe8"
-            stroke="#be185d"
-            strokeWidth={1.3}
+            fill="#fde68a"
+            stroke="#9a4e00"
+            strokeWidth={1.6}
+          />
+        ))}
+        {franjas.map((f, idx) => (
+          <Path
+            key={`fr-trama-${idx}`}
+            d={pathDe(f.geometria)}
+            fill="none"
+            stroke="#b45309"
+            strokeWidth={0.8}
+            strokeDasharray="3 2"
           />
         ))}
 
@@ -327,7 +337,7 @@ function DibujoTerrenoPdf({ foto }: { foto: FotoInforme }) {
       <View style={estilos.leyenda}>
         <Text>Escala aprox.: barra = {escalaM} m</Text>
         {metodo === "mapa" ? <Text>· Flecha superior derecha: Norte (N)</Text> : null}
-        <Text>· Verde: Cultivos · Violeta: Flores existentes · Rosa: Franjas propuestas</Text>
+        <Text>· Verde: Cultivos · Violeta: Flores existentes · Ámbar dorado: Franjas propuestas</Text>
       </View>
     </View>
   );

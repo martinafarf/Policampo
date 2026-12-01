@@ -16,7 +16,15 @@ const COLORES_POR_CULTIVO: Readonly<Record<string, { borde: string; relleno: str
   horticolas: { borde: "#0f766e", relleno: "rgba(13, 148, 136, 0.28)" },
 };
 
-const COLOR_FLORES = { borde: "#7e22ce", relleno: "rgba(147, 51, 234, 0.34)" };
+const COLOR_FLORES = { borde: "#5b21b6", relleno: "rgba(109, 40, 217, 0.24)" };
+/** Paleta formal ámbar/dorado botánico para las franjas florales propuestas (alineada con DESIGN.md). */
+export const COLOR_FLORES_NUEVAS = {
+  borde: "#9a4e00",
+  relleno: "rgba(194, 114, 14, 0.28)",
+  rellenoPdf: "#fde68a",
+  trama: "#92400e",
+  acento: "#d97706",
+} as const;
 /** Para los cultivos que no tienen color propio (por ejemplo, los escritos a mano en «Otro cultivo»). */
 const COLOR_OTRO_CULTIVO = { borde: "#15803d", relleno: "rgba(22, 163, 74, 0.30)" };
 

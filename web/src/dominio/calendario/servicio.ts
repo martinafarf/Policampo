@@ -17,6 +17,7 @@ import {
   user,
 } from "@/db/schema";
 import { esUuidValido } from "@/dominio/diagnostico/entrada";
+import { listarEncuestasPendientes } from "@/dominio/encuestas/servicio";
 import { calcularEstadoDesactualizadaPropuesta } from "@/dominio/propuesta/servicio";
 import { enviarEmail, type Email } from "@/lib/email";
 import {
@@ -713,16 +714,34 @@ export async function ejecutarEnvioResumenSemanal(params: {
       );
     }
 
+    // Encuestas de fin de temporada pendientes (especificación 08, §5.2): solo se suman a un resumen que
+    // ya se iba a mandar; nunca se manda un email únicamente por la encuesta.
+    const encuestas = await listarEncuestasPendientes(u.id, hoyIso);
+    const base = params.baseUrl.replace(/\/$/, "");
+    const textoEncuestas = encuestas
+      .map((e) => `\nTerminó la temporada en ${e.establecimientoNombre}. ¿Cómo te fue? Contanos en 2 minutos: ${base}/fincas/${e.establecimientoId}/encuesta`)
+      .join("");
+    const htmlEncuestas = encuestas
+      .map(
+        (e) =>
+          `<p>Terminó la temporada en <strong>${escapeHtml(e.establecimientoNombre)}</strong>. ` +
+          `<a href="${base}/fincas/${encodeURIComponent(e.establecimientoId)}/encuesta">¿Cómo te fue? Contanos en 2 minutos</a></p>`,
+      )
+      .join("");
+
     const texto =
       `Hola,\n\nEstas son tus tareas agroecológicas atrasadas y de las próximas 2 semanas en PoliCampo:` +
       bloquesTexto.join("\n") +
       `\n\nVer todas tus tareas: ${urlTareas}\n` +
+      textoEncuestas +
+      (textoEncuestas ? "\n" : "") +
       `Dejar de recibir este resumen: ${urlBaja}\n`;
 
     const html =
       `<p>Hola,</p><p>Estas son tus tareas agroecológicas atrasadas y de las próximas 2 semanas en PoliCampo:</p>` +
       bloquesHtml.join("") +
       `<p><a href="${urlTareas}">Abrir Mis tareas</a></p>` +
+      htmlEncuestas +
       `<p style="font-size:12px;color:#666"><a href="${urlBaja}">Dejar de recibir este resumen</a></p>`;
 
     await enviar({

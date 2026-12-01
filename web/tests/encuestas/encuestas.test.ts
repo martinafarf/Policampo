@@ -13,6 +13,8 @@ import {
   omitirEncuesta,
   responderEncuesta,
 } from "@/dominio/encuestas/servicio";
+import { ejecutarEnvioResumenSemanal } from "@/dominio/calendario/servicio";
+import type { Email } from "@/lib/email";
 
 const DUENA = "usr-enc-duena-test";
 const OTRO = "usr-enc-otro-test";
@@ -221,4 +223,37 @@ describe("resultados y borrado (CA-08-11 a 13)", () => {
     expect(await db.select().from(encuesta).where(eq(encuesta.id, encuestaId))).toEqual([]);
     expect(await db.select().from(encuestaCultivo).where(eq(encuestaCultivo.encuestaId, encuestaId))).toEqual([]);
   });
+});
+
+describe("resumen semanal (§5.2)", () => {
+  async function enviarResumen(hoyIso: string): Promise<Email[]> {
+    const enviados: Email[] = [];
+    await ejecutarEnvioResumenSemanal({
+      hoyIso,
+      baseUrl: "https://policampo.test/",
+      secretoBaja: "secreto-de-prueba",
+      enviarFn: async (email) => {
+        if (email.para === "duena-enc@ejemplo.com") enviados.push(email);
+      },
+    });
+    return enviados;
+  }
+
+  it("si el resumen igual se manda, suma el enlace a la encuesta pendiente", async () => {
+    await db.update(user).set({ resumenSemanal: true }).where(eq(user.id, DUENA));
+    const { fincaId } = await crearFincaConCalendario({ nombre: "Finca <Sur>" });
+
+    const [email] = await enviarResumen("2027-06-10");
+    expect(email.texto).toContain(`https://policampo.test/fincas/${fincaId}/encuesta`);
+    expect(email.html).toContain(`href="https://policampo.test/fincas/${fincaId}/encuesta"`);
+    expect(email.html).toContain("Finca &lt;Sur&gt;");
+  }, 60_000);
+
+  it("sin tareas para avisar no se manda nada, aunque haya una encuesta pendiente", async () => {
+    await db.update(user).set({ resumenSemanal: true }).where(eq(user.id, DUENA));
+    await crearFincaConCalendario({ nombre: "Finca Lista", hechas: 9 });
+
+    expect(await listarEncuestasPendientes(DUENA, "2027-06-10")).toHaveLength(1);
+    expect(await enviarResumen("2027-06-10")).toEqual([]);
+  }, 60_000);
 });

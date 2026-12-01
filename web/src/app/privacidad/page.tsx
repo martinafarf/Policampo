@@ -68,6 +68,11 @@ export default function PaginaPrivacidad() {
               <strong>Lo que genera el sistema:</strong> diagnósticos, propuestas, calendarios e informes de tus fincas.
             </li>
             <li>
+              <strong>Tus respuestas a las encuestas de fin de temporada</strong>, si las respondés: si sembraste las
+              plantas de servicio, qué polinizadores viste, cómo fue la cosecha comparada con la anterior, cuánto te sirvió
+              PoliCampo y un comentario opcional. Responder es voluntario: podés omitirla.
+            </li>
+            <li>
               <strong>Datos técnicos de seguridad:</strong> la fecha de tus ingresos, cambios de contraseña o de email,
               y la dirección IP y el navegador de tus sesiones abiertas. Los usamos para proteger tu cuenta.
             </li>
@@ -80,6 +85,12 @@ export default function PaginaPrivacidad() {
             Solo para darte el servicio: que puedas ingresar, guardar tus fincas y recibir diagnósticos y propuestas. No
             vendemos ni compartimos tus datos con terceros para otros fines. Los datos se usan con tu consentimiento,
             que das al registrarte (Ley 25.326, artículo 5).
+          </p>
+          <p>
+            Con las respuestas de las encuestas, los especialistas del proyecto evalúan si las franjas florales funcionan en
+            la región y deciden si hay que ajustar las recomendaciones. Solo los administradores ven los resultados, y
+            siempre como totales: nunca con tu nombre, tu email ni el nombre o la ubicación de tu finca. Si un grupo tiene
+            menos de 5 respuestas, no se muestra.
           </p>
         </Seccion>
 
@@ -100,6 +111,7 @@ export default function PaginaPrivacidad() {
         <Seccion titulo="Cuánto tiempo los guardamos">
           <ul className="flex list-disc flex-col gap-2 pl-5">
             <li>Tu cuenta y tus fincas: mientras tengas la cuenta.</li>
+            <li>Tus respuestas a las encuestas: mientras tengas la finca o la cuenta. Se borran con ellas.</li>
             <li>Los registros de seguridad: hasta 90 días.</li>
           </ul>
           <p>

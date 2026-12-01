@@ -8,3 +8,4 @@ export * from "./diagnostico";
 export * from "./propuesta";
 export * from "./calendario";
 export * from "./informe";
+export * from "./encuestas";

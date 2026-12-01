@@ -2,15 +2,15 @@
 
 | | |
 | --- | --- |
-| **Estado** | Borrador para revisión |
+| **Estado** | Aprobada (T1 y T2 implementadas) |
 | **Fecha** | 2026-11-30 |
 | **Responsable** | Integrante 3 (redacción); Integrantes 2 y 4, analistas de dominio (preguntas y uso de los resultados) |
 | **Depende de** | [01](01-usuarios-y-autenticacion.md) (cuentas, privacidad, emails), [02](02-establecimientos-y-sectores.md) (fincas y cultivos), [05](05-propuesta-de-rediseno.md) (propuesta elegida), [06](06-calendario-agroecologico.md) (temporadas y tareas hechas) |
 | **Reglas que aplica** | RN-07, RN-13, RS-01, RS-02, RS-05, RS-06, RS-07, RS-09, RS-17, RD-08 |
 
-> **Este borrador no salió de una ronda de preguntas.** Las decisiones de la sección 2 son una **propuesta** armada a
-> partir del documento del proyecto (semanas 2 y 3) y del glosario. El grupo tiene que revisarlas antes de aprobar
-> la especificación. Las dudas abiertas están en la sección 12.
+> **Origen:** esta especificación no salió de una ronda de preguntas. Las decisiones de la sección 2 se armaron a
+> partir del documento del proyecto (semanas 2 y 3) y del glosario, y el grupo las aprobó el 2026-11-30. Las dudas
+> que siguen abiertas están en la sección 12.
 
 ---
 

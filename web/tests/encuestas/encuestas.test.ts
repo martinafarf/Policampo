@@ -209,7 +209,7 @@ describe("resultados y borrado (CA-08-11 a 13)", () => {
     expect(csv).not.toContain("duena_enc");
     expect(csv).not.toContain("Finca R");
     expect(csv).not.toContain("Ruta 9");
-  });
+  }, 60_000); // crea 5 fincas: contra Neon desde una computadora tarda más que los 20 s de siempre
 
   it("borrar la cuenta borra sus encuestas y sus respuestas por cultivo", async () => {
     const { fincaId } = await crearFincaConCalendario({ nombre: "Finca Z" });

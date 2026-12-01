@@ -69,9 +69,14 @@ export function MenuPerfil({
               Mi perfil
             </Link>
             {esAdministrador && (
-              <Link href="/admin/usuarios" className={OPCION}>
-                Usuarios
-              </Link>
+              <>
+                <Link href="/admin/usuarios" className={OPCION}>
+                  Usuarios
+                </Link>
+                <Link href="/admin/encuestas" className={OPCION}>
+                  Encuestas
+                </Link>
+              </>
             )}
             <BotonCerrarSesion />
           </div>

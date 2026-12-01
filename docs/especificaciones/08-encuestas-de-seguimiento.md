@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Estado** | Aprobada (T1 y T2 implementadas) |
+| **Estado** | Aprobada (T1 a T4 implementadas) |
 | **Fecha** | 2026-11-30 |
 | **Responsable** | Integrante 3 (redacción); Integrantes 2 y 4, analistas de dominio (preguntas y uso de los resultados) |
 | **Depende de** | [01](01-usuarios-y-autenticacion.md) (cuentas, privacidad, emails), [02](02-establecimientos-y-sectores.md) (fincas y cultivos), [05](05-propuesta-de-rediseno.md) (propuesta elegida), [06](06-calendario-agroecologico.md) (temporadas y tareas hechas) |

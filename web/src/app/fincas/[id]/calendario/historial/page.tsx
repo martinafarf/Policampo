@@ -1,4 +1,5 @@
 // Ruta /fincas/[id]/calendario/historial: calendarios cerrados y sus tareas hechas (Esp. 06 §5.4).
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { IconoCalendario, IconoOk } from "@/componentes/marca/Iconos";
@@ -9,16 +10,47 @@ import { Etiqueta } from "@/componentes/ui/etiqueta";
 import { Tarjeta } from "@/componentes/ui/tarjeta";
 import { formatearFechaCortaEsAr } from "@/dominio/calendario";
 import { listarHistorialCalendariosDeFinca } from "@/dominio/calendario/servicio";
+import { RespuestasGuardadas } from "@/componentes/encuestas/respuestas-guardadas";
+import { Desplegable } from "@/componentes/ui/mas-info";
+import { listarEncuestasDeFinca, type DetalleEncuesta } from "@/dominio/encuestas/servicio";
 import { requerirUsuario } from "@/lib/sesion";
 
 interface Props {
   params: Promise<{ id: string }>;
 }
 
+/** La encuesta de fin de temporada de un calendario cerrado (especificación 08, §5.5). */
+function EncuestaDeLaTemporada({ encuesta, rutaEncuesta }: { encuesta?: DetalleEncuesta; rutaEncuesta: string }) {
+  if (!encuesta) return null;
+  return (
+    <div className="mt-4 border-t-[1.5px] border-borde pt-3">
+      {encuesta.estado === "respondida" ? (
+        <Desplegable pregunta="¿Qué respondiste en la encuesta de la temporada?">
+          <RespuestasGuardadas encuesta={encuesta} />
+        </Desplegable>
+      ) : encuesta.estado === "pendiente" && encuesta.puedeResponder ? (
+        <p className="text-tinta-suave">
+          Encuesta de la temporada: pendiente.{" "}
+          <Link href={rutaEncuesta} className="font-bold text-hoja underline underline-offset-2">
+            Responderla
+          </Link>
+        </p>
+      ) : (
+        <p className="text-tinta-suave">
+          Encuesta de la temporada: {encuesta.estado === "omitida" ? "no respondida (la omitiste)" : "vencida"}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 async function ContenidoHistorialCalendario({ params }: Props) {
   const { id } = await params;
   const usuario = await requerirUsuario(`/fincas/${id}/calendario/historial`);
-  const datos = await listarHistorialCalendariosDeFinca(id, usuario.id);
+  const [datos, encuestas] = await Promise.all([
+    listarHistorialCalendariosDeFinca(id, usuario.id),
+    listarEncuestasDeFinca(usuario.id, id),
+  ]);
 
   if (!datos) {
     notFound();
@@ -76,6 +108,7 @@ async function ContenidoHistorialCalendario({ params }: Props) {
                     ))}
                   </ul>
                 )}
+                <EncuestaDeLaTemporada encuesta={encuestas.get(c.id)} rutaEncuesta={`${rutaFinca}/encuesta`} />
               </Tarjeta>
             </li>
           ))}

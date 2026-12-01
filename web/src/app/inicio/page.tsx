@@ -10,6 +10,7 @@
 // Todas las tarjetas se tocan enteras (un solo toque, sin botones "Abrir" compitiendo entre sí).
 import Link from "next/link";
 import { Suspense, type ComponentType } from "react";
+import { AvisosEncuestas } from "@/componentes/encuestas/avisos-encuestas";
 import { AbejaCursor } from "@/componentes/marca/AbejaCursor";
 import {
   Hoja,
@@ -112,6 +113,11 @@ async function Saludo({ searchParams }: { searchParams: Promise<{ confirmada?: s
         </h1>
         <p className="max-w-[46ch] text-base text-tinta-suave">¿Qué querés hacer hoy?</p>
       </header>
+
+      {/* Encuestas de fin de temporada pendientes (especificación 08) */}
+      <div className="mt-6 empty:hidden">
+        <AvisosEncuestas usuarioId={usuario.id} />
+      </div>
 
       {/* Lo principal, primero y resaltado */}
       <ul className="mt-6 grid gap-5 md:grid-cols-3" aria-label="Herramientas principales">
